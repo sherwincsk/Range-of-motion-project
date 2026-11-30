@@ -9,6 +9,7 @@ LSM6DS3 myIMU(I2C_MODE, 0x6A);    //I2C device address 0x6A
 const int motorPin = 1;
 const unsigned long testDuration = 10000;
 bool buzz = false;
+bool first = true;
 unsigned long startTime;
 float aX, aY, aZ;
 float gyroY;
@@ -23,7 +24,7 @@ float dt = 0.003;
 float lowYAngle = 0;
 float highYAngle = 0;
 float gravity=1;
-float mag_Y, mag_X, mag_Yaw;
+float mag_Y, mag_X, mag_Yaw1, mag_Yaw2;
 
 void displaySensorDetails(void)
 {
@@ -92,7 +93,11 @@ void loop() {
     //Magnotometer
 		mag_Y = event.magnetic.Y;
 		mag_X = event.magnetic.X;
-		mag_Yaw = atan2 (mag_Y, mag_X);
+		if (first == true){
+			mag_Yaw1 = atan2 (mag_Y, mag_X);
+			first = false;
+		}
+		mag_Yaw2 = atan2 (mag_Y, mag_X) - mag_Yaw1;
     // calc angle for final y angle
     finalAnswer = (0.98*(finalAnswer + gyroY *dt) + 0.02*accelPitch);
 
