@@ -1,0 +1,272 @@
+
+// =====================================================================
+// BOARD 2 - RECEIVER + FORWARDER
+// Connects to Board 1, receives its values, and forwards them
+// (plus anything of its own) to phone/computer.
+// Board: Seeed nRF52 mbed-enabled Boards > Seeed XIAO BLE Sense - nRF52840
+// Library: ArduinoBLE
+// =====================================================================
+
+#include <ArduinoBLE.h>
+#include "LSM6DS3.h"
+#include "Wire.h"
+#include "math.h"
+#include <Adafruit_Sensor.h>
+#include <Adafruit_HMC5883_U.h>
+
+
+// ---------- Bluetooth (don't change) ----------
+#define NUM_VALUES 3   // MUST match NUM_VALUES on Board 1
+
+#define BOARD1_SERVICE "19B20000-E8F2-537E-4F6C-D104768A1214"
+#define BOARD1_CHAR    "19B20001-E8F2-537E-4F6C-D104768A1214"
+
+// service the phone/computer connects to
+BLEService forwardService("19B10000-E8F2-537E-4F6C-D104768A1214");
+BLEStringCharacteristic forwardChar("19B10001-E8F2-537E-4F6C-D104768A1214",
+                                    BLERead | BLENotify, 100);
+
+// connection to Board 1
+BLEDevice board1;
+BLECharacteristic board1Char;
+bool board1Connected = false;
+bool scanning = false;
+
+float board1Values[NUM_VALUES] = {0};   // numbers received from Board 1
+unsigned long lastSend = 0;
+
+//Create a instance of class LSM6DS3
+LSM6DS3 myIMU(I2C_MODE, 0x6A);    //I2C device address 0x6A
+const int motorPin = 1;
+const unsigned long testDuration = 10000;
+bool buzz = false;
+bool first = true;
+unsigned long startTime;
+float aX, aY, aZ;
+float gyroY;
+float gyroZ;
+float Yangle;
+float Zangle;
+float old_Y;
+float old_Z;
+float accelPitch;
+float finalAnswer_Y, finalAnswer_Z;
+float dt = 0.003;
+float lowYAngle, highYAngle, lowZAngle, highZAngle;
+float gravity=1;
+float mag_Y, mag_X, mag_Yaw1, mag_Yaw2;
+
+void displaySensorDetails(void)
+{
+  sensor_t sensor;
+  mag.getSensor(&sensor);
+  Serial.println("------------------------------------");
+  Serial.print  ("Sensor:       "); Serial.println(sensor.name);
+  Serial.print  ("Driver Ver:   "); Serial.println(sensor.version);
+  Serial.print  ("Unique ID:    "); Serial.println(sensor.sensor_id);
+  Serial.print  ("Max Value:    "); Serial.print(sensor.max_value); Serial.println(" uT");
+  Serial.print  ("Min Value:    "); Serial.print(sensor.min_value); Serial.println(" uT");
+  Serial.print  ("Resolution:   "); Serial.print(sensor.resolution); Serial.println(" uT");  
+  Serial.println("------------------------------------");
+  Serial.println("");
+  delay(500);
+
+
+// ---------- Finds and connects to Board 1 (don't change) ----------
+void connectToBoard1() {
+  if (board1Connected && !board1.connected()) {
+    board1Connected = false;
+    Serial.println("Board 1 disconnected");
+  }
+  if (board1Connected) return;
+
+  if (!scanning) {
+    BLE.scanForUuid(BOARD1_SERVICE);
+    scanning = true;
+    Serial.println("Scanning for Board 1...");
+    return;
+  }
+
+  BLEDevice dev = BLE.available();
+  if (!dev) return;
+
+  BLE.stopScan();
+  scanning = false;
+
+  if (!dev.connect()) {
+    Serial.println("Connect failed");
+    return;
+  }
+  if (!dev.discoverAttributes()) {
+    Serial.println("Discover failed");
+    dev.disconnect();
+    return;
+  }
+
+  BLECharacteristic c = dev.characteristic(BOARD1_CHAR);
+  if (!c || !c.subscribe()) {
+    Serial.println("Subscribe failed");
+    dev.disconnect();
+    return;
+  }
+
+  board1 = dev;
+  board1Char = c;
+  board1Connected = true;
+  Serial.println("Board 1 connected!");
+
+  BLE.advertise();   // keep advertising so phone/computer can connect
+}
+
+  
+
+void setup() {
+	Serial.begin(115200);
+  	unsigned long t0 = millis();
+  	while (!Serial && millis() - t0 < 3000);
+    // put your setup code here, to run once:
+    while (!Serial);
+    //Call .begin() to configure the IMUs
+    if (myIMU.begin() != 0) {
+        Serial.println("Device error");
+    } else {
+        Serial.println("Device OK!");
+    }
+	myIMU.settings.gyroSampleRate = 1000;
+  	gravity = myIMU.readFloatAccelX();
+	  /* Initialise the sensor */
+  	if(!mag.begin())
+  	{
+    	/* There was a problem detecting the HMC5883 ... check your connections */
+    	Serial.println("Ooops, no HMC5883 detected ... Check your wiring!");
+    	while(1);
+  	}
+	/* Display some basic information on this sensor */
+  	displaySensorDetails();
+  	mag_Yaw1 = 0;
+
+
+
+
+  // ---------- Bluetooth setup (don't change) ----------
+  if (!BLE.begin()) {
+    Serial.println("Bluetooth failed!");
+    while (1);
+  }
+  BLE.setLocalName("XIAO_HAND");
+  BLE.setAdvertisedService(forwardService);
+  forwardService.addCharacteristic(forwardChar);
+  BLE.addService(forwardService);
+  forwardChar.writeValue("starting");
+  BLE.advertise();
+  Serial.println("Board 2 ready");
+}
+
+void loop() {
+  BLE.poll();          // keep Bluetooth running - leave this FIRST
+  connectToBoard1();
+
+  // ---------- Receive from Board 1 (don't change) ----------
+  if (board1Connected && board1Char.valueUpdated()) {
+    board1Char.readValue((byte*)board1Values, NUM_VALUES * 4);
+  }
+  // Board 1's numbers are now in board1Values[0], [1], [2]...
+
+ //unsigned long t0 = micros();
+// ... one full loop iteration ...
+    //Accelerometer
+	sensors_event_t event; 
+  	mag.getEvent(&event);
+    aX = myIMU.readFloatAccelX();
+    aY = myIMU.readFloatAccelY();
+    aZ = myIMU.readFloatAccelZ();
+    //to make arc cos get 90 degrees instead of nan 
+    if(aY>=1){
+      aY= 0.99999;
+    }
+    else if(aY<=-1){
+      aY= -0.99999;
+    }
+    //accelerometer angle
+    accelPitch = atan2(aX, aZ) * 180.0 / 3.141;
+
+    //Gyroscope
+    gyroY = myIMU.readFloatGyroY();
+    gyroZ = myIMU.readFloatGyroZ();
+
+	// calc angle for final y angle
+	finalAnswer_Y = (0.98*(finalAnswer_Y + gyroY *dt) + 0.02*accelPitch);
+
+    //Magnotometer
+		mag_Y = event.magnetic.Y;
+		mag_X = event.magnetic.X;
+		mag_Yaw2 = atan2 (mag_Y, mag_X) - mag_Yaw1;
+
+    // calc angle for final yaw angle
+	finalAnswer_Z = (0.98*(finalAnswer_Z + gyroZ *dt) + 0.02*mag_Yaw2);
+		//first loop
+		if (first == true){
+			lowYAngle = finalAnswer_Y;
+			highYAngle = finalAnswer_Y;
+			highZAngle = finalAnswer_Z;
+			lowZAngle = finalAnswer_Z;
+			mag_Yaw1 = atan2 (mag_Y, mag_X);
+			first = false;
+		}
+
+
+    // calc angle for final yaw angle
+	finalAnswer_Z = (0.98*(finalAnswer_Z + gyroZ *dt) + 0.02*mag_Yaw2);
+	
+    if(board1Values[0] != finalAnswer_Y){
+    	if (finalAnswer_Y  > highYAngle){
+      		highYAngle = finalAnswer_Y;
+    	}
+    	else if (finalAnswer_Y  < lowYAngle){
+      		lowYAngle = finalAnswer_Y ;
+    	}
+	}
+
+	if(board1Values[1] != finalAnswer_Z){
+		if (finalAnswer_Z  > highZAngle){
+      		highZAngle = finalAnswer_Z;
+    	}
+    	else if (finalAnswer_Z  < lowZAngle){
+      		lowZAngle = finalAnswer_Z ;
+    	}
+	}
+    float totalYAngle = highYAngle - lowYAngle;
+    Serial.println(finalAnswer);
+    //Serial.println(finalAnswer + gyroY *dt);
+    
+    //Serial.println("total");
+    //Serial.println(totalYAngle);
+
+  // >>> PUT YOUR OWN READING CODE HERE (Board 2's sensor)
+  // >>> and any math using board1Values[] (e.g. myAngle - board1Values[0])
+
+
+  // ---------- Forward to phone/computer (10x per second) ----------
+  if (millis() - lastSend >= 100) {
+    lastSend = millis();
+
+    String msg;
+    if (board1Connected) {
+      // >>> EDIT THIS LINE to choose what gets sent to phone/computer
+      msg = "b1_0:" + String(board1Values[0], 1) +
+            " b1_1:" + String(board1Values[1], 1) +
+            " b1_2:" + String(board1Values[2], 1);
+    } else {
+      msg = "waiting_for_board1";
+    }
+
+    forwardChar.writeValue(msg);
+    Serial.println(msg);
+  }
+}
+
+
+
+
+
+
