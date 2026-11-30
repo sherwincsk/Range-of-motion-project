@@ -90,7 +90,9 @@ void loop() {
     gyroZ = myIMU.readFloatGyroZ();
 
     //Magnotometer
-
+		mag_Y = event.magnetic.Y;
+		mag_X = event.magnetic.X;
+		mag_Yaw = atan2 (mag_Y, mag_X);
     // calc angle for final y angle
     finalAnswer = (0.98*(finalAnswer + gyroY *dt) + 0.02*accelPitch);
 
