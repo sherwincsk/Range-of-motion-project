@@ -6,6 +6,10 @@
 
 //Create a instance of class LSM6DS3
 LSM6DS3 myIMU(I2C_MODE, 0x6A);    //I2C device address 0x6A
+const int motorPin = 1;
+const unsigned long testDuration = 10000;
+bool buzz = false;
+unsigned long startTime;
 float aX, aY, aZ;
 float gyroY;
 float gyroZ;
