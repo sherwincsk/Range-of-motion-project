@@ -20,6 +20,22 @@ float lowYAngle = 0;
 float highYAngle = 0;
 float gravity=1;
 
+void displaySensorDetails(void)
+{
+  sensor_t sensor;
+  mag.getSensor(&sensor);
+  Serial.println("------------------------------------");
+  Serial.print  ("Sensor:       "); Serial.println(sensor.name);
+  Serial.print  ("Driver Ver:   "); Serial.println(sensor.version);
+  Serial.print  ("Unique ID:    "); Serial.println(sensor.sensor_id);
+  Serial.print  ("Max Value:    "); Serial.print(sensor.max_value); Serial.println(" uT");
+  Serial.print  ("Min Value:    "); Serial.print(sensor.min_value); Serial.println(" uT");
+  Serial.print  ("Resolution:   "); Serial.print(sensor.resolution); Serial.println(" uT");  
+  Serial.println("------------------------------------");
+  Serial.println("");
+  delay(500);
+}
+
 void setup() {
     // put your setup code here, to run once:
     Serial.begin(9600);
@@ -32,13 +48,25 @@ void setup() {
     }
 	myIMU.settings.gyroSampleRate = 1000;
   gravity = myIMU.readFloatAccelX();
-;
+	  /* Initialise the sensor */
+  if(!mag.begin())
+  {
+    /* There was a problem detecting the HMC5883 ... check your connections */
+    Serial.println("Ooops, no HMC5883 detected ... Check your wiring!");
+    while(1);
+  }
+  
+  /* Display some basic information on this sensor */
+  displaySensorDetails();
+
 }
 
 void loop() {
     //unsigned long t0 = micros();
 // ... one full loop iteration ...
     //Accelerometer
+		sensors_event_t event; 
+  	mag.getEvent(&event);
     aX = myIMU.readFloatAccelX();
     aY = myIMU.readFloatAccelY();
     aZ = myIMU.readFloatAccelZ();
