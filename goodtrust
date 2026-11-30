@@ -1,6 +1,8 @@
 #include "LSM6DS3.h"
 #include "Wire.h"
 #include "math.h"
+#include <Adafruit_Sensor.h>
+#include <Adafruit_HMC5883_U.h>
 
 //Create a instance of class LSM6DS3
 LSM6DS3 myIMU(I2C_MODE, 0x6A);    //I2C device address 0x6A
