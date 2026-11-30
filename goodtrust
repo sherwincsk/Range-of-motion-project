@@ -19,10 +19,9 @@ float Zangle;
 float old_Y;
 float old_Z;
 float accelPitch;
-float finalAnswer;
+float finalAnswer_Y, finalAnswer_Z;
 float dt = 0.003;
-float lowYAngle = 0;
-float highYAngle = 0;
+float lowYAngle, highYAngle, lowZAngle, highZAngle;
 float gravity=1;
 float mag_Y, mag_X, mag_Yaw1, mag_Yaw2;
 
@@ -64,6 +63,7 @@ void setup() {
   
   /* Display some basic information on this sensor */
   displaySensorDetails();
+  mag_Yaw1 = 0;
 
 }
 
@@ -90,23 +90,42 @@ void loop() {
     gyroY = myIMU.readFloatGyroY();
     gyroZ = myIMU.readFloatGyroZ();
 
+	// calc angle for final y angle
+	finalAnswer_Y = (0.98*(finalAnswer_Y + gyroY *dt) + 0.02*accelPitch);
+
     //Magnotometer
 		mag_Y = event.magnetic.Y;
 		mag_X = event.magnetic.X;
+		mag_Yaw2 = atan2 (mag_Y, mag_X) - mag_Yaw1;
+
+    // calc angle for final yaw angle
+	finalAnswer_Z = (0.98*(finalAnswer_Z + gyroZ *dt) + 0.02*mag_Yaw2);
+		//first loop
 		if (first == true){
+			lowYAngle = finalAnswer_Y;
+			highYAngle = finalAnswer_Y;
+			highZAngle = finalAnswer_Z;
+			lowZAngle = finalAnswer_Z;
 			mag_Yaw1 = atan2 (mag_Y, mag_X);
 			first = false;
 		}
-		mag_Yaw2 = atan2 (mag_Y, mag_X) - mag_Yaw1;
-    // calc angle for final y angle
-    finalAnswer = (0.98*(finalAnswer + gyroY *dt) + 0.02*accelPitch);
 
+
+    // calc angle for final yaw angle
+	finalAnswer_Z = (0.98*(finalAnswer_Z + gyroZ *dt) + 0.02*mag_Yaw2);
+	
     
-    if (finalAnswer > highYAngle){
-      highYAngle = finalAnswer;
+    if (finalAnswer_Y  > highYAngle){
+      highYAngle = finalAnswer_Y;
     }
-    else if (finalAnswer < lowYAngle){
-      lowYAngle = finalAnswer;
+    else if (finalAnswer_Y  < lowYAngle){
+      lowYAngle = finalAnswer_Y ;
+    }
+	if (finalAnswer_Z  > highZAngle){
+      highZAngle = finalAnswer_Z;
+    }
+    else if (finalAnswer_Z  < lowZAngle){
+      lowZAngle = finalAnswer_Z ;
     }
     float totalYAngle = highYAngle - lowYAngle;
     Serial.println(finalAnswer);
