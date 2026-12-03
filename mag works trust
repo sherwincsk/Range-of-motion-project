@@ -1,0 +1,117 @@
+#include "LSM6DS3.h"
+#include "Wire.h"
+#include "math.h"
+#include <AlashCompass.h>
+
+AlashCompass compass;
+
+//Create a instance of class LSM6DS3
+LSM6DS3 myIMU(I2C_MODE, 0x6A);    //I2C device address 0x6A
+const int motorPin = 1;
+const unsigned long testDuration = 10000;
+bool buzz = false;
+bool first = true;
+unsigned long startTime;
+float aX, aY, aZ;
+float gyroY;
+float gyroZ;
+float Yangle;
+float Zangle;
+float old_Y;
+float old_Z;
+float accelPitch;
+float finalAnswer_Y, finalAnswer_Z;
+float dt = 0.003;
+float lowYAngle, highYAngle, lowZAngle, highZAngle;
+float gravity=1;
+float mag_Y, mag_X, mag_Yaw1, mag_Yaw2;
+float heading_1 {0};
+float heading_2;
+float heading_diff;
+
+
+void setup() {
+    // put your setup code here, to run once:
+    Serial.begin(9600);
+    compass.begin();
+    while (!Serial);
+    //Call .begin() to configure the IMUs
+    if (myIMU.begin() != 0) {
+        Serial.println("Device error");
+    } else {
+        Serial.println("Device OK!");
+    }
+	myIMU.settings.gyroSampleRate = 1000;
+  gravity = myIMU.readFloatAccelX();
+	  /* Initialise the sensor */
+
+  mag_Yaw1 = 0;
+
+}
+
+void loop() {
+    //unsigned long t0 = micros();
+// ... one full loop iteration ...
+    //Accelerometer
+    aX = myIMU.readFloatAccelX();
+    aY = myIMU.readFloatAccelY();
+    aZ = myIMU.readFloatAccelZ();
+    //to make arc cos get 90 degrees instead of nan 
+    if(aY>=1){
+      aY= 0.99999;
+    }
+    else if(aY<=-1){
+      aY= -0.99999;
+    }
+    //accelerometer angle
+    accelPitch = atan2(aX, aZ) * 180.0 / 3.141;
+
+    //Gyroscope
+    gyroY = myIMU.readFloatGyroY();
+    gyroZ = myIMU.readFloatGyroZ();
+
+	// calc angle for final y angle
+	finalAnswer_Y = (0.98*(finalAnswer_Y + gyroY *dt) + 0.02*accelPitch);
+
+    //Magnotometer
+
+    // calc angle for final yaw angle
+   heading_2 = compass.heading();
+   if(heading_2 > 180){
+    heading_2 = -(heading_2-180);
+   }
+   heading_diff = heading_2-heading_1;
+	 finalAnswer_Z = (0.98*(finalAnswer_Z + gyroZ *dt) + 0.02*(heading_diff));
+		//first loop
+		if (first == true){
+			lowYAngle = finalAnswer_Y;
+			highYAngle = finalAnswer_Y;
+			highZAngle = finalAnswer_Z;
+			lowZAngle = finalAnswer_Z;
+			heading_1 = compass.heading();
+      if(heading_1 > 180){
+        heading_1 = -(heading_1-180);
+      }
+			first = false;
+		}
+    // calc angle for final yaw angle
+    
+    if (finalAnswer_Y  > highYAngle){
+      highYAngle = finalAnswer_Y;
+    }
+    else if (finalAnswer_Y  < lowYAngle){
+      lowYAngle = finalAnswer_Y ;
+    }
+	if (finalAnswer_Z  > highZAngle){
+      highZAngle = finalAnswer_Z;
+    }
+    else if (finalAnswer_Z  < lowZAngle){
+      lowZAngle = finalAnswer_Z ;
+    }
+    float totalYAngle = highYAngle - lowYAngle;
+    Serial.println(finalAnswer_Z);
+    //Serial.println(finalAnswer + gyroY *dt);
+    
+    //Serial.println("total");
+    //Serial.println(totalYAngle);
+}
