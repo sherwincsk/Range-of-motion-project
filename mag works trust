@@ -15,8 +15,8 @@ unsigned long startTime;
 float aX, aY, aZ;
 float gyroY;
 float gyroZ;
-float Yangle;
-float Zangle;
+float gyro_YAngle;
+float gyro_ZAngle, gyro_inCompass;
 float old_Y;
 float old_Z;
 float accelPitch;
@@ -28,7 +28,7 @@ float mag_Y, mag_X, mag_Yaw1, mag_Yaw2;
 float heading_1 {0};
 float heading_2;
 float heading_diff;
-
+float finalAnswer_Z2;
 
 void setup() {
     // put your setup code here, to run once:
@@ -69,19 +69,26 @@ void loop() {
     //Gyroscope
     gyroY = myIMU.readFloatGyroY();
     gyroZ = myIMU.readFloatGyroZ();
-
+    gyro_YAngle = gyroY*dt;
+    gyro_ZAngle += gyroZ*dt;
 	// calc angle for final y angle
-	finalAnswer_Y = (0.98*(finalAnswer_Y + gyroY *dt) + 0.02*accelPitch);
-
+	finalAnswer_Y = (0.98*(finalAnswer_Y + gyro_YAngle) + 0.02*accelPitch);
+  if(gyro_ZAngle < 0){
+    gyro_inCompass = -(gyro_ZAngle);
+  }
+  else if(gyro_ZAngle > 0){
+    gyro_inCompass = 360 - gyro_ZAngle;
+  }
     //Magnotometer
 
     // calc angle for final yaw angle
    heading_2 = compass.heading();
-   if(heading_2 > 180){
-    heading_2 = -(heading_2-180);
-   }
+   /*if(heading_2 > 180){
+    heading_2 = (heading_2-360);
+   }*/
    heading_diff = heading_2-heading_1;
-	 finalAnswer_Z = (0.98*(finalAnswer_Z + gyroZ *dt) + 0.02*(heading_diff));
+	 //finalAnswer_Z = (0.98*(finalAnswer_Z + gyro_ZAngle) + 0.02*(heading_diff));
+   finalAnswer_Z2 = (gyro_inCompass*0.98 + heading_diff*0.02);
 		//first loop
 		if (first == true){
 			lowYAngle = finalAnswer_Y;
@@ -89,9 +96,9 @@ void loop() {
 			highZAngle = finalAnswer_Z;
 			lowZAngle = finalAnswer_Z;
 			heading_1 = compass.heading();
-      if(heading_1 > 180){
-        heading_1 = -(heading_1-180);
-      }
+      /*if(heading_1 > 180){
+        heading_1 = (heading_1-360);
+      }*/
 			first = false;
 		}
     // calc angle for final yaw angle
@@ -109,7 +116,10 @@ void loop() {
       lowZAngle = finalAnswer_Z ;
     }
     float totalYAngle = highYAngle - lowYAngle;
-    Serial.println(finalAnswer_Z);
+    
+    //Serial.println(finalAnswer_Z);
+   
+    Serial.println(finalAnswer_Z2);
     //Serial.println(finalAnswer + gyroY *dt);
     
     //Serial.println("total");
