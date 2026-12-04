@@ -21,7 +21,7 @@ float old_Y;
 float old_Z;
 float accelPitch;
 float finalAnswer_Y, finalAnswer_Z;
-float dt = 0.003;
+float dt, t0;
 float lowYAngle, highYAngle, lowZAngle, highZAngle;
 float gravity=1;
 float mag_Y, mag_X, mag_Yaw1, mag_Yaw2;
@@ -46,7 +46,7 @@ void setup() {
 	  /* Initialise the sensor */
 
   mag_Yaw1 = 0;
-
+	t0=millis();
 }
 
 void loop() {
@@ -67,6 +67,8 @@ void loop() {
     accelPitch = atan2(aX, aZ) * 180.0 / 3.141;
 
     //Gyroscope
+		dt = (millis()-t0)/1000;
+		t0 = millis();
     gyroY = myIMU.readFloatGyroY();
     gyroZ = myIMU.readFloatGyroZ();
     gyro_YAngle = gyroY*dt;
