@@ -67,7 +67,7 @@ void loop() {
     accelPitch = atan2(aX, aZ) * 180.0 / 3.141;
 
     //Gyroscope
-		dt = (millis()-t0)/1000;
+		dt = (millis()-t0)/1000.0f;
 		t0 = millis();
     gyroY = myIMU.readFloatGyroY();
     gyroZ = myIMU.readFloatGyroZ();
