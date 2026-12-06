@@ -1,0 +1,226 @@
+/*
+  Wrist YAW range of motion  -  LSM6DS3 gyro (+ optional compass anchor)
+
+  How drift is eliminated:
+   1. Gyro bias is measured at startup (board must be still) and subtracted.
+   2. STATIONARY LOCK: when the bias-corrected rate stays near zero for
+      STILL_MS, the angle is frozen. Nothing is integrated, so a stationary
+      board cannot creep, no matter how much noise/bias there is.
+   3. While locked, the bias estimate is refined slowly, so slow thermal
+      drift of the gyro is tracked automatically.
+   4. (Optional) USE_COMPASS: only when the board is still, level and the
+      compass reading has settled, the angle is nudged toward the compass.
+
+  Serial commands (115200 baud):
+     z = set current position as 0 degrees (display only)
+     r = reset the min/max range
+     c = recalibrate gyro bias (hold the board still for ~3 s)
+*/
+
+#include "LSM6DS3.h"
+#include "Wire.h"
+#include <math.h>
+#include <AlashCompass.h>
+
+AlashCompass compass;
+LSM6DS3 myIMU(I2C_MODE, 0x6A);
+
+// ======================= SETTINGS =======================
+const bool  USE_COMPASS      = true;  // false = relative angle starting at 0 (most stable)
+                                       // true  = absolute compass heading, gated correction
+const float GYRO_SIGN        = +1.0f;  // +1: gyro direction matches compass direction
+                                       // (your diagnostic test 2). Flip if yaw goes the wrong way.
+const float GYRO_SCALE       = 1.0f;   // scale calibration: turn the board EXACTLY 90 deg against a
+                                       // square edge. If it reads 93, set this to 90/93 = 0.968.
+
+// stationary lock + bias tracking
+const float STILL_DPS        = 0.6f;   // below this (after bias removal) = "not moving"
+const unsigned long STILL_MS = 150;    // must stay quiet this long before locking
+const float BIAS_TAU_S       = 10.0f;  // how fast bias is refined while locked
+const float BIAS_ADAPT_DPS   = 0.3f;   // only refine bias when rate is this small
+const float MAX_BIAS_SHIFT   = 2.0f;   // bias may never wander further than this from the startup value
+
+// compass anchoring (only used if USE_COMPASS = true)
+const float MAX_TILT_DEG     = 10.0f;  // board must be this close to level
+const float MAG_TAU_S        = 0.5f;   // averaging of compass while still
+const unsigned long MAG_SETTLE_MS = 1500; // still + level this long before compass may correct
+const float MAG_DEADBAND_DEG = 3.0f;   // ignore compass disagreement smaller than this
+const float MAG_MAX_DPS      = 0.2f;   // correction speed limit (gentle)
+const float MAG_MAX_ERR_DEG  = 10.0f;  // gyro cannot drift this much in a short test, so a
+                                       // bigger disagreement means the COMPASS is wrong: ignore it
+
+const int   CAL_SAMPLES      = 600;
+const float MAX_CAL_NOISE    = 0.30f;  // calibration rejected if gyro std-dev is higher (board moved)
+const unsigned long PRINT_MS = 50;
+// ========================================================
+
+float gyroBias = 0, gyroBias0 = 0;
+float angle = 0;                       // continuous (unwrapped) degrees, never jumps at 0/360
+float angleMin = 0, angleMax = 0;
+float zeroOffset = 0;
+float rateLP = 0;
+float mx = 0, my = 0;
+bool  magArmed = false;
+unsigned long magArmedAt = 0, stillStart = 0, lastPrint = 0, tPrevUs = 0;
+
+float wrap180(float a) {
+  a = fmodf(a + 180.0f, 360.0f);
+  if (a < 0) a += 360.0f;
+  return a - 180.0f;
+}
+
+float wrap360(float a) {
+  a = fmodf(a, 360.0f);
+  if (a < 0) a += 360.0f;
+  if (a >= 360.0f) a = 0;
+  return a;
+}
+
+void calibrateGyro() {
+  for (int attempt = 1; attempt <= 5; attempt++) {
+    double sum = 0, sumSq = 0;
+    for (int i = 0; i < CAL_SAMPLES; i++) {
+      float g = myIMU.readFloatGyroZ();
+      sum += g;
+      sumSq += (double)g * g;
+      delay(5);
+    }
+    double mean = sum / CAL_SAMPLES;
+    double var = sumSq / CAL_SAMPLES - mean * mean;
+    float sd = sqrt(var > 0 ? var : 0);
+    gyroBias = (float)mean;
+    gyroBias0 = gyroBias;
+    Serial.print("Gyro bias (dps): ");
+    Serial.print(gyroBias, 4);
+    Serial.print("  noise: ");
+    Serial.println(sd, 4);
+    if (sd <= MAX_CAL_NOISE) return;
+    Serial.println("Board moved during calibration - retrying, hold still...");
+  }
+  Serial.println("WARNING: could not get a clean calibration.");
+}
+
+void setup() {
+  Serial.begin(115200);
+  while (!Serial);                    // remove this line for battery use
+
+  compass.begin();
+
+  myIMU.settings.gyroRange = 500;     // must be set BEFORE begin()
+  myIMU.settings.gyroSampleRate = 208;
+  if (myIMU.begin() != 0) {
+    Serial.println("IMU error");
+    while (1);
+  }
+
+  Serial.println("Hold the board still - warming up and calibrating...");
+  delay(1000);
+  calibrateGyro();
+
+  angle = USE_COMPASS ? compass.heading() : 0.0f;
+  angleMin = angleMax = angle;
+  zeroOffset = 0;
+  tPrevUs = micros();
+  stillStart = millis();
+  Serial.println("Ready.  Commands: z = zero, r = reset range, c = recalibrate");
+}
+
+void loop() {
+  // ---------- time step ----------
+  unsigned long nowUs = micros();
+  float dt = (nowUs - tPrevUs) * 1e-6f;
+  tPrevUs = nowUs;
+  if (dt > 0.1f) dt = 0.1f;           // guard against a stalled loop
+  unsigned long ms = millis();
+
+  // ---------- gyro ----------
+  float rate = myIMU.readFloatGyroZ() - gyroBias;   // dps, bias removed
+  rateLP += (dt / (0.05f + dt)) * (rate - rateLP);  // light smoothing for the stillness test
+
+  bool quiet = (fabsf(rateLP) < STILL_DPS) && (fabsf(rate) < 3.0f * STILL_DPS);
+  if (!quiet) stillStart = ms;
+  bool locked = (ms - stillStart) >= STILL_MS;
+
+  if (locked) {
+    // frozen: no integration at all. Refine bias slowly using clean still data.
+    if (fabsf(rate) < BIAS_ADAPT_DPS) {
+      gyroBias += (dt / BIAS_TAU_S) * rate;
+      gyroBias = constrain(gyroBias, gyroBias0 - MAX_BIAS_SHIFT, gyroBias0 + MAX_BIAS_SHIFT);
+    }
+  } else {
+    angle += GYRO_SIGN * GYRO_SCALE * rate * dt;
+  }
+
+  // ---------- optional compass anchor ----------
+  if (USE_COMPASS) {
+    float ax = myIMU.readFloatAccelX();
+    float ay = myIMU.readFloatAccelY();
+    float az = myIMU.readFloatAccelZ();
+    float aMag = sqrtf(ax * ax + ay * ay + az * az);
+    bool level = false;
+    if (aMag > 0.5f) {
+      float tilt = acosf(constrain(fabsf(az) / aMag, 0.0f, 1.0f)) * 180.0f / PI;
+      level = (tilt < MAX_TILT_DEG) && (fabsf(aMag - 1.0f) < 0.1f);
+    }
+
+    if (locked && level) {
+      float h = compass.heading() * PI / 180.0f;
+      if (!magArmed) {
+        magArmed = true;
+        magArmedAt = ms;
+        mx = cosf(h);
+        my = sinf(h);
+      } else {
+        float a = dt / (MAG_TAU_S + dt);
+        mx += a * (cosf(h) - mx);
+        my += a * (sinf(h) - my);
+      }
+      if (ms - magArmedAt > MAG_SETTLE_MS) {
+        float magH = atan2f(my, mx) * 180.0f / PI;
+        float err = wrap180(magH - angle);
+        if (fabsf(err) > MAG_DEADBAND_DEG && fabsf(err) < MAG_MAX_ERR_DEG) {
+          float lim = MAG_MAX_DPS * dt;
+          float step = constrain(err, -lim, lim);
+          angle += step;               // shift min/max by the same amount so
+          angleMin += step;            // the measured range is never distorted
+          angleMax += step;
+        }
+      }
+    } else {
+      magArmed = false;
+    }
+  }
+
+  // ---------- range ----------
+  if (angle > angleMax) angleMax = angle;
+  if (angle < angleMin) angleMin = angle;
+
+  // ---------- serial commands ----------
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == 'z') {
+      zeroOffset = angle;
+    } else if (c == 'r') {
+      angleMin = angleMax = angle;
+    } else if (c == 'c') {
+      Serial.println("Recalibrating - hold still...");
+      delay(500);
+      calibrateGyro();
+      tPrevUs = micros();
+      stillStart = millis();
+    }
+  }
+
+  // ---------- output ----------
+  if (ms - lastPrint >= PRINT_MS) {
+    lastPrint = ms;
+    float shown = roundf(wrap360(angle - zeroOffset) * 100.0f) / 100.0f;
+    if (shown >= 360.0f) shown = 0;                 // -0.004 reads 0.00, not 359.99
+    Serial.print("angle:");
+    Serial.print(shown, 2);                         // 0..360
+    Serial.print(",range:");
+    Serial.print(angleMax - angleMin, 2);
+    Serial.print(",still:");
+    Serial.println(locked ? 1 : 0);
+  }
+}
