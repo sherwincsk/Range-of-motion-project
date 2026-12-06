@@ -53,6 +53,8 @@ const int   CAL_SAMPLES      = 600;
 const float MAX_CAL_NOISE    = 0.30f;  // calibration rejected if gyro std-dev is higher (board moved)
 const unsigned long PRINT_MS = 50;
 // ========================================================
+//button
+const int button = D1;
 
 float gyroBias = 0, gyroBias0 = 0;
 float shown_1, shown_2, shown_diff;
@@ -105,7 +107,7 @@ void calibrateGyro() {
 void setup() {
   Serial.begin(115200);
   while (!Serial);                    // remove this line for battery use
-
+  pinMode(button, INPUT);
   compass.begin();
 
   myIMU.settings.gyroRange = 500;     // must be set BEFORE begin()
@@ -198,21 +200,15 @@ void loop() {
   if (angle < angleMin) angleMin = angle;
 
   // ---------- serial commands ----------
-  while (Serial.available()) {
-    char c = Serial.read();
-    if (c == 'z') {
-      zeroOffset = angle;
-    } else if (c == 'r') {
-      angleMin = angleMax = angle;
-    } else if (c == 'c') {
-      Serial.println("Recalibrating - hold still...");
+  if(digitalRead(button)==HIGH){
+    Serial.println("Recalibrating - hold still...");
       delay(500);
       calibrateGyro();
       tPrevUs = micros();
       stillStart = millis();
-    }
+      first = true;
   }
-
+    
   // ---------- output ----------
   if (ms - lastPrint >= PRINT_MS) {
     lastPrint = ms;
