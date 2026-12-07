@@ -14,7 +14,7 @@
   Serial commands (115200 baud):
      z = set current position as 0 degrees (display only)
      r = reset the min/max range
-     c = recalibrate gyro bias (hold the board still for ~3 s)
+     c = recalibrate gyro bias (hold the board still for ~3 s) 
 */
 
 #include "LSM6DS3.h"
@@ -57,6 +57,9 @@ const unsigned long PRINT_MS = 50;
 const int button = D1;
 
 float gyroBias = 0, gyroBias0 = 0;
+float aX,aY,aZ;
+float gyroY, gyro_YAngle;
+float accelPitch, pitch;
 float shown_1, shown_2, shown_diff;
 float angle = 0;                       // continuous (unwrapped) degrees, never jumps at 0/360
 float angleMin = 0, angleMax = 0;
@@ -136,8 +139,18 @@ void loop() {
   tPrevUs = nowUs;
   if (dt > 0.1f) dt = 0.1f;           // guard against a stalled loop
   unsigned long ms = millis();
+  //accelerometer
+  aX = myIMU.readFloatAccelX();
+  aY = myIMU.readFloatAccelY();
+  aZ = myIMU.readFloatAccelZ();
+  
+  accelPitch = atan2(aX, aZ) * 180.0 / 3.141;
+  //accelPitch = atan2(aX, sqrt(aZ * aZ + aY * aY)) * 180.0 / 3.14159;
 
-  // ---------- gyro ----------
+  // ---------- gyro ---------- --------------------------------------------------------------------Made by Sherwin----------------------------------------------------------------
+  gyroY = myIMU.readFloatGyroY();
+  
+  pitch = (0.98*(pitch + gyroY*dt) + 0.02*accelPitch);
   float rate = myIMU.readFloatGyroZ() - gyroBias;   // dps, bias removed
   rateLP += (dt / (0.05f + dt)) * (rate - rateLP);  // light smoothing for the stillness test
 
@@ -200,13 +213,28 @@ void loop() {
   if (angle < angleMin) angleMin = angle;
 
   // ---------- serial commands ----------
-  if(digitalRead(button)==HIGH){
+  /*if(digitalRead(button)==HIGH){
     Serial.println("Recalibrating - hold still...");
       delay(500);
       calibrateGyro();
       tPrevUs = micros();
       stillStart = millis();
       first = true;
+  }*/
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == 'z') {
+      zeroOffset = angle;
+    } else if (c == 'r') {
+      angleMin = angleMax = angle;
+    } else if (c == 'c') {
+      Serial.println("Recalibrating - hold still...");
+      delay(500);
+      calibrateGyro();
+      tPrevUs = micros();
+      stillStart = millis();
+      first = true;
+    }
   }
     
   // ---------- output ----------
@@ -229,11 +257,15 @@ void loop() {
     shown_diff-= 180.0;
                      // -0.004 reads 0.00, not 359.99
     
-    Serial.print("angle:");
-    Serial.print(shown_diff, 2);                         // 0..360
-    Serial.print(",range:");
-    Serial.print(angleMax - angleMin, 2);
+    Serial.print("Pitch: ");
+    Serial.print(pitch, 2);                         // 0..360
+    Serial.print(",Yaw: ");
+    Serial.print(shown_diff, 2);
     Serial.print(",still:");
     Serial.println(locked ? 1 : 0);
+    /*side to side inwards: radial Flexion (hands upward, movement upward):60°-80°
+		Extension (hands downward, movement upward):60°-70°
+    Radial Deviation (Middle to inwards): 20°
+		Ulner Deviation (Middle to outwards):30°*/
   }
 }
