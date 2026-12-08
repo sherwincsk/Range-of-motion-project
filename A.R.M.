@@ -54,6 +54,7 @@ const unsigned long PRINT_MS = 50;
 // ========================================================
 //button
 const int button = D1;
+const int motorPin = 
 
 float gyroBias = 0, gyroBias0 = 0;
 float aX,aY,aZ;
@@ -144,6 +145,9 @@ void setup() {
   Serial.println("Hold the board still - warming up and calibrating...");
   delay(1000);
   calibrateGyro();
+  digitalWrite(motorPin, HIGH);
+  delay(500);
+  digitalWrite(motorPin, LOW);
 
   angle = USE_COMPASS ? compass.heading() : 0.0f;
   angleMin = angleMax = angle;
@@ -258,6 +262,9 @@ unsigned long nowUs = micros();
       Serial.println("Recalibrating - hold still...");
       delay(500);
       calibrateGyro();
+	  digitalWrite(motorPin, HIGH);
+	  delay(500);
+	  digitalWrite(motorPin, LOW);
       tPrevUs = micros();
       stillStart = millis();
       first = true;
