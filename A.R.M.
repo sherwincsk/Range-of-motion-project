@@ -239,15 +239,15 @@ unsigned long nowUs = micros();
   if (angle < angleMin) angleMin = angle;
 
   // ---------- serial commands ----------
-  /*if(digitalRead(button)==HIGH){
+  if(digitalRead(button)==HIGH){
     Serial.println("Recalibrating - hold still...");
       delay(500);
       calibrateGyro();
       tPrevUs = micros();
       stillStart = millis();
       first = true;
-  }*/
-  while (Serial.available()) {
+  }
+  /*while (Serial.available()) {
     char c = Serial.read();
     if (c == 'z') {
       zeroOffset = angle;
@@ -262,7 +262,7 @@ unsigned long nowUs = micros();
       stillStart = millis();
       first = true;
     }
-  }
+  }*/ //uncomment this code and type "c" in serial monitor to recalibrate if button does not work
 
   // >>> STORE YOUR RESULTS HERE:
   //       values[0] = finalAnswer_Y;   // Y angle (degrees)
