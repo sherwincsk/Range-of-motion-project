@@ -5,6 +5,7 @@
 #include "Wire.h"
 #include <math.h>
 #include <AlashCompass.h>
+#include <Adafruit_DRV2605.h>
 
 // >>>>>>>>>> CHANGE THIS FOR EACH BOARD <<<<<<<<<<
 #define BOARD_NAME "XIAO_ARM"     // forearm = "XIAO_ARM", hand = "XIAO_HAND"
@@ -21,6 +22,7 @@ unsigned long lastSend = 0;
 
 // >>> PUT YOUR GLOBAL VARIABLES AND FUNCTIONS HERE
 //     (sensor objects, angle variables, readAngles(), etc.)
+Adafruit_DRV2605 drv;
 AlashCompass compass;
 LSM6DS3 myIMU(I2C_MODE, 0x6A);
 
@@ -104,12 +106,17 @@ void calibrateGyro() {
     Serial.println(sd, 4);
     if (sd <= MAX_CAL_NOISE) return;
     Serial.println("Board moved during calibration - retrying, hold still...");
+	drv.setRealtimeValue(100);
+	delay(2000);
+	drv.setRealtimeValue(0);
   }
   Serial.println("WARNING: could not get a clean calibration.");
+  drv.setRealtimeValue(255);
 }
 
 void setup() {
   Serial.begin(115200);
+  Wire.begin();
   unsigned long t0 = millis();
   while (!Serial && millis() - t0 < 3000);   // wait max 3 s (still runs on battery)
 
@@ -135,6 +142,15 @@ void setup() {
   // >>> PUT YOUR SENSOR SETUP HERE (myIMU.begin(), mag.begin(), etc.)
   //     Don't use while(1) if a sensor fails - just print an error.
   // (removed while(!Serial); - it froze the board on battery and blocked Bluetooth)
+  if (!drv.begin()) {
+    Serial.println("DRV2605 not detected!");
+    while (1);
+  }
+
+  drv.useERM();
+
+  // Real-Time Playback mode
+  drv.setMode(5);
 
   compass.begin();
 
@@ -147,9 +163,7 @@ void setup() {
   Serial.println("Hold the board still - warming up and calibrating...");
   delay(1000);
   calibrateGyro();
-  digitalWrite(motorPin, HIGH);
-  delay(500);
-  digitalWrite(motorPin, LOW);
+  
 
   angle = USE_COMPASS ? compass.heading() : 0.0f;
   angleMin = angleMax = angle;
@@ -166,7 +180,7 @@ void loop() {
   digitalWrite(LED_BUILTIN, BLE.connected() ? LOW : HIGH);
 
   // >>> PUT YOUR READING CODE HERE (e.g. readAngles();)
-unsigned long nowUs = micros();
+  unsigned long nowUs = micros();
   float dt = (nowUs - tPrevUs) * 1e-6f;
   tPrevUs = nowUs;
   if (dt > 0.1f) dt = 0.1f;           // guard against a stalled loop
@@ -264,9 +278,6 @@ unsigned long nowUs = micros();
       Serial.println("Recalibrating - hold still...");
       delay(500);
       calibrateGyro();
-	  digitalWrite(motorPin, HIGH);
-	  delay(500);
-	  digitalWrite(motorPin, LOW);
       tPrevUs = micros();
       stillStart = millis();
       first = true;
