@@ -112,6 +112,8 @@ void calibrateGyro() {
   }
   Serial.println("WARNING: could not get a clean calibration.");
   drv.setRealtimeValue(255);
+  delay(2000);
+  drv.setRealtimeValue(0);
 }
 
 void setup() {
