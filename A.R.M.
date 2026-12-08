@@ -114,6 +114,8 @@ void setup() {
   while (!Serial && millis() - t0 < 3000);   // wait max 3 s (still runs on battery)
 
   pinMode(LED_BUILTIN, OUTPUT);
+  pinMode(button, INPUT);
+  pinMode (motorPin, OUTPUT);
   digitalWrite(LED_BUILTIN, HIGH);   // off
 
   // ---------- Bluetooth setup (don't change, keep BEFORE sensor setup) ----------
@@ -133,7 +135,7 @@ void setup() {
   // >>> PUT YOUR SENSOR SETUP HERE (myIMU.begin(), mag.begin(), etc.)
   //     Don't use while(1) if a sensor fails - just print an error.
   // (removed while(!Serial); - it froze the board on battery and blocked Bluetooth)
-  pinMode(button, INPUT);
+
   compass.begin();
 
   myIMU.settings.gyroRange = 500;     // must be set BEFORE begin()
