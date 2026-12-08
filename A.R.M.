@@ -122,7 +122,6 @@ void setup() {
 
   pinMode(LED_BUILTIN, OUTPUT);
   pinMode(button, INPUT);
-  pinMode (motorPin, OUTPUT);
   digitalWrite(LED_BUILTIN, HIGH);   // off
 
   // ---------- Bluetooth setup (don't change, keep BEFORE sensor setup) ----------
